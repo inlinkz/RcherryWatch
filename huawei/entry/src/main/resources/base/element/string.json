@@ -1,0 +1,20 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Huawei Watch 5 automatic archery draw-to-release timer, heart rate monitor, and OADF target scorer"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Archery Timer main wearable ability"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Archery Timer"
+    },
+    {
+      "name": "perm_reason_heart_rate",
+      "value": "Reads live watch heart rate during archery draw and release to log and export in OADF format."
+    }
+  ]
+}

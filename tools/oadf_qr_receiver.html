@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1" />
+  <title>OADF QR Receiver — Huawei Watch 5 Archery Export</title>
+  <style>
+    :root {
+      --bg: #09090b;
+      --card: #18181b;
+      --border: #27272a;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --gold: #facc15;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --rose: #fb7185;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .wrap { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 4px; font-size: 20px; color: var(--gold); }
+    h2 { margin: 0 0 10px; font-size: 15px; color: var(--cyan); }
+    .sub { font-size: 13px; color: var(--muted); margin: 0; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button, .btn {
+      appearance: none;
+      border: 0;
+      border-radius: 12px;
+      padding: 11px 14px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #27272a;
+      color: #fff;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--gold); color: #000; }
+    .btn-cyan { background: var(--cyan); color: #000; }
+    .btn-green { background: var(--green); color: #000; }
+    .btn-danger { background: #3f1d24; color: #fca5a5; }
+    .video-box {
+      position: relative;
+      width: 100%;
+      max-height: 320px;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      display: none;
+      margin-top: 10px;
+    }
+    .video-box.active { display: block; }
+    video { width: 100%; height: 280px; object-fit: cover; display: block; }
+    .scan-reticle {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: 180px;
+      height: 180px;
+      transform: translate(-50%, -50%);
+      border: 2px solid var(--gold);
+      border-radius: 14px;
+      box-shadow: 0 0 0 999px rgba(0,0,0,0.35);
+      pointer-events: none;
+    }
+    .status {
+      font-size: 13px;
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      color: #e5e7eb;
+      margin-top: 10px;
+    }
+    .status.ok { border-color: #166534; background: #052e16; color: #86efac; }
+    .status.err { border-color: #7f1d1d; background: #2c0b0e; color: #fca5a5; }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .pill {
+      min-width: 34px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #27272a;
+      color: #71717a;
+      border: 1px solid #3f3f46;
+    }
+    .pill.got { background: #14532d; color: #4ade80; border-color: #22c55e; }
+    textarea {
+      width: 100%;
+      min-height: 72px;
+      background: #09090b;
+      color: #e4e4e7;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      resize: vertical;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat {
+      background: #09090b;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+    }
+    .stat b { display: block; font-size: 20px; color: #fff; }
+    .stat span { font-size: 11px; color: var(--muted); }
+    .file-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #09090b;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .file-name { font-family: ui-monospace, monospace; font-size: 12px; color: #e4e4e7; word-break: break-all; }
+    .file-size { font-size: 11px; color: var(--muted); }
+    pre {
+      margin: 10px 0 0;
+      padding: 12px;
+      border-radius: 10px;
+      background: #09090b;
+      border: 1px solid var(--border);
+      color: #d4d4d8;
+      font-size: 11px;
+      max-height: 240px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>OADF v1 QR Receiver</h1>
+      <p class="sub">Scan 1 or more QR codes off your Huawei Watch 5 (ZLIB+Base45 Pack or Plain YAML/CSV) to assemble standard <a href="https://oadf.dev/" target="_blank" style="color:#38bdf8">oadf.dev</a> files completely offline.</p>
+    </div>
+
+    <div class="card">
+      <h2>1. Scan Watch QR Sequence</h2>
+      <div class="row">
+        <button id="btnStartCam" class="btn-primary">Start Camera Scan</button>
+        <button id="btnStopCam" class="hidden">Stop Camera</button>
+        <label class="btn" for="fileImgInput">Scan QR Photo</label>
+        <input id="fileImgInput" type="file" accept="image/*" class="hidden" />
+        <button id="btnReset" class="btn-danger">Reset</button>
+      </div>
+
+      <div id="videoBox" class="video-box">
+        <video id="video" playsinline muted></video>
+        <div class="scan-reticle"></div>
+      </div>
+      <canvas id="scanCanvas" class="hidden"></canvas>
+
+      <div id="scanStatus" class="status">Ready — tap <b>Start Camera Scan</b> (or paste QR text below). On your watch, tap <b>Auto</b> to cycle frames hands-free.</div>
+      <div id="chunkPills" class="pills"></div>
+
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer;font-size:13px;color:#a1a1aa;">Manual paste (if using another QR scanner app)</summary>
+        <div style="margin-top:8px;display:flex;flex-direction:column;gap:8px;">
+          <textarea id="manualInput" placeholder="Paste one or more scanned QR payloads (OADF1Z:... or # OADF:1/N|...)"></textarea>
+          <div class="row">
+            <button id="btnAddManual" class="btn-cyan">Add Scanned Chunk</button>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div id="resultCard" class="card hidden">
+      <h2>2. Assembled OADF v1 Package</h2>
+      <div id="statsGrid" class="stats"></div>
+      <div class="row">
+        <button id="btnDownloadZip" class="btn-green">Download OADF Package (.oadf.zip)</button>
+        <button id="btnShareZip" class="btn-cyan hidden">Share to App…</button>
+      </div>
+      <div id="fileList" class="file-list"></div>
+      <pre id="previewBox" class="hidden"></pre>
+    </div>
+  </div>
+
+  <!-- Optional jsQR fallback for browsers without native BarcodeDetector (e.g. iOS Safari / Firefox) -->
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+  <script>
+  (() => {
+    const BASE45_CHARSET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+    const BASE45_MAP = new Int16Array(128).fill(-1);
+    for (let i = 0; i < BASE45_CHARSET.length; i++) {
+      BASE45_MAP[BASE45_CHARSET.charCodeAt(i)] = i;
+    }
+
+    // ---- CRC-32 (IEEE 802.3) ----
+    const CRC_TABLE = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      CRC_TABLE[n] = c >>> 0;
+    }
+    function crc32(bytes) {
+      let c = 0xFFFFFFFF;
+      for (let i = 0; i < bytes.length; i++) {
+        c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+      }
+      return (c ^ 0xFFFFFFFF) >>> 0;
+    }
+    function crc32Hex(bytes) {
+      return crc32(bytes).toString(16).toUpperCase().padStart(8, '0');
+    }
+
+    // ---- RFC 9285 Base45 Decoder ----
+    function decodeBase45(str) {
+      const out = [];
+      let i = 0;
+      while (i < str.length) {
+        const rem = str.length - i;
+        if (rem >= 3) {
+          const c = BASE45_MAP[str.charCodeAt(i)];
+          const d = BASE45_MAP[str.charCodeAt(i + 1)];
+          const e = BASE45_MAP[str.charCodeAt(i + 2)];
+          if (c < 0 || d < 0 || e < 0) throw new Error('Invalid Base45 character');
+          const v = c + d * 45 + e * 2025;
+          if (v > 65535) throw new Error('Base45 value overflow');
+          out.push((v >> 8) & 0xFF, v & 0xFF);
+          i += 3;
+        } else if (rem === 2) {
+          const c = BASE45_MAP[str.charCodeAt(i)];
+          const d = BASE45_MAP[str.charCodeAt(i + 1)];
+          if (c < 0 || d < 0) throw new Error('Invalid trailing Base45 character');
+          const v = c + d * 45;
+          if (v > 255) throw new Error('Trailing Base45 overflow');
+          out.push(v & 0xFF);
+          i += 2;
+        } else {
+          throw new Error('Invalid Base45 length');
+        }
+      }
+      return new Uint8Array(out);
+    }
+
+    // ---- Browser-native RFC 1950 zlib inflate ----
+    async function zlibInflate(bytes) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('This browser lacks DecompressionStream (use Chrome, Edge, Safari 16.4+, or Firefox 113+).');
+      }
+      const ds = new DecompressionStream('deflate');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const resp = new Response(ds.readable);
+      return new Uint8Array(await resp.arrayBuffer());
+    }
+
+    // ---- Zero-dependency uncompressed ZIP builder (100% standard .oadf.zip) ----
+    function buildZipBlob(fileMap) {
+      const encoder = new TextEncoder();
+      const localParts = [];
+      const centralParts = [];
+      let offset = 0;
+
+      const entries = Object.entries(fileMap);
+      for (const [name, content] of entries) {
+        const nameBytes = encoder.encode(name);
+        const dataBytes = content instanceof Uint8Array ? content : encoder.encode(content);
+        const crc = crc32(dataBytes);
+        const size = dataBytes.length;
+
+        const localHeader = new Uint8Array(30 + nameBytes.length);
+        const lv = new DataView(localHeader.buffer);
+        lv.setUint32(0, 0x04034b50, true);
+        lv.setUint16(4, 20, true);
+        lv.setUint16(6, 0x0800, true); // UTF-8
+        lv.setUint16(8, 0, true);      // STORE
+        lv.setUint16(10, 0, true);
+        lv.setUint16(12, 0x5421, true);
+        lv.setUint32(14, crc, true);
+        lv.setUint32(18, size, true);
+        lv.setUint32(22, size, true);
+        lv.setUint16(26, nameBytes.length, true);
+        lv.setUint16(28, 0, true);
+        localHeader.set(nameBytes, 30);
+
+        localParts.push(localHeader, dataBytes);
+
+        const central = new Uint8Array(46 + nameBytes.length);
+        const cv = new DataView(central.buffer);
+        cv.setUint32(0, 0x02014b50, true);
+        cv.setUint16(4, 20, true);
+        cv.setUint16(6, 20, true);
+        cv.setUint16(8, 0x0800, true);
+        cv.setUint16(10, 0, true);
+        cv.setUint16(12, 0, true);
+        cv.setUint16(14, 0x5421, true);
+        cv.setUint32(16, crc, true);
+        cv.setUint32(20, size, true);
+        cv.setUint32(24, size, true);
+        cv.setUint16(28, nameBytes.length, true);
+        cv.setUint16(30, 0, true);
+        cv.setUint16(32, 0, true);
+        cv.setUint16(34, 0, true);
+        cv.setUint16(36, 0, true);
+        cv.setUint32(38, 0, true);
+        cv.setUint32(42, offset, true);
+        central.set(nameBytes, 46);
+        centralParts.push(central);
+
+        offset += localHeader.length + dataBytes.length;
+      }
+
+      const centralSize = centralParts.reduce((s, p) => s + p.length, 0);
+      const eocd = new Uint8Array(22);
+      const ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true);
+      ev.setUint16(4, 0, true);
+      ev.setUint16(6, 0, true);
+      ev.setUint16(8, entries.length, true);
+      ev.setUint16(10, entries.length, true);
+      ev.setUint32(12, centralSize, true);
+      ev.setUint32(16, offset, true);
+      ev.setUint16(20, 0, true);
+
+      return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+    }
+
+    // ---- Beep feedback when a new QR chunk locks ----
+    function playBeep(freq = 880, dur = 0.08) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.frequency.value = freq;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    // ---- Session assembly state ----
+    let activeTransfer = null; // { kind: 'Z'|'R'|'PLAIN', id, total, fileName, parts: Map<number,string> }
+    let assembledFiles = null;
+    let assembledStamp = 'session';
+    let lastZipBlob = null;
+
+    const elStatus = document.getElementById('scanStatus');
+    const elPills = document.getElementById('chunkPills');
+    const elResultCard = document.getElementById('resultCard');
+    const elStatsGrid = document.getElementById('statsGrid');
+    const elFileList = document.getElementById('fileList');
+    const elPreviewBox = document.getElementById('previewBox');
+    const elBtnShare = document.getElementById('btnShareZip');
+
+    function setStatus(msg, cls = '') {
+      elStatus.className = 'status' + (cls ? ' ' + cls : '');
+      elStatus.innerHTML = msg;
+    }
+
+    function renderPills() {
+      elPills.innerHTML = '';
+      if (!activeTransfer) return;
+      for (let i = 1; i <= activeTransfer.total; i++) {
+        const div = document.createElement('div');
+        div.className = 'pill' + (activeTransfer.parts.has(i) ? ' got' : '');
+        div.textContent = activeTransfer.parts.has(i) ? `✓ ${i}` : `${i}`;
+        elPills.appendChild(div);
+      }
+    }
+
+    async function ingestPayload(raw) {
+      const text = (raw || '').trim();
+      if (!text) return;
+
+      // Format 1: Compressed / Raw Base45 bundle -> OADF1Z:<idx>/<tot>:<crc>:<b45> or OADF1R:...
+      const zMatch = /^OADF1([ZR]):(\d+)\/(\d+):([0-9A-Fa-f]{8}):(.*)$/s.exec(text);
+      if (zMatch) {
+        const kind = zMatch[1];
+        const idx = parseInt(zMatch[2], 10);
+        const total = parseInt(zMatch[3], 10);
+        const crc = zMatch[4].toUpperCase();
+        const data = zMatch[5];
+
+        if (!activeTransfer || activeTransfer.id !== `${kind}:${crc}` || activeTransfer.total !== total) {
+          activeTransfer = { kind, id: `${kind}:${crc}`, crc, total, fileName: 'oadf-package', parts: new Map() };
+          elResultCard.classList.add('hidden');
+        }
+        if (activeTransfer.parts.has(idx)) {
+          return; // duplicate scan
+        }
+        activeTransfer.parts.set(idx, data);
+        playBeep(activeTransfer.parts.size === total ? 1175 : 880);
+        renderPills();
+
+        if (activeTransfer.parts.size < total) {
+          setStatus(`Captured <b>${activeTransfer.parts.size} / ${total}</b> compressed chunks (CRC ${crc}). Point at next QR…`);
+          return;
+        }
+        await finalizeCompressed();
+        return;
+      }
+
+      // Format 2: Plain OADF YAML/CSV -> # OADF:<idx>/<tot>|id:<stamp>|file:<filename>\n<body>
+      const nl = text.indexOf('\n');
+      const firstLine = nl >= 0 ? text.slice(0, nl) : text;
+      const body = nl >= 0 ? text.slice(nl + 1) : '';
+      const pMatch = /^#\s*OADF:(\d+)\/(\d+)\|id:([^|]+)\|file:(.+)$/.exec(firstLine);
+      if (pMatch) {
+        const idx = parseInt(pMatch[1], 10);
+        const total = parseInt(pMatch[2], 10);
+        const stamp = pMatch[3].trim();
+        const fileName = pMatch[4].trim();
+        const key = `PLAIN:${stamp}:${fileName}`;
+
+        if (!activeTransfer || activeTransfer.id !== key || activeTransfer.total !== total) {
+          activeTransfer = { kind: 'PLAIN', id: key, stamp, total, fileName, parts: new Map() };
+          elResultCard.classList.add('hidden');
+        }
+        if (activeTransfer.parts.has(idx)) return;
+        activeTransfer.parts.set(idx, body);
+        playBeep(activeTransfer.parts.size === total ? 1175 : 880);
+        renderPills();
+
+        if (activeTransfer.parts.size < total) {
+          setStatus(`Captured <b>${activeTransfer.parts.size} / ${total}</b> chunks of <code>${fileName}</code>. Scan next QR…`);
+          return;
+        }
+
+        const merged = [];
+        for (let i = 1; i <= total; i++) merged.push(activeTransfer.parts.get(i));
+        assembledStamp = stamp;
+        assembledFiles = { [fileName]: merged.join('\n') + '\n' };
+        showAssembledResult(`Assembled <b>${fileName}</b> (${total}/${total} QR chunks).`);
+        stopCamera();
+        return;
+      }
+
+      setStatus('Unrecognized QR payload (expected OADF1Z:... or # OADF:...).', 'err');
+    }
+
+    async function finalizeCompressed() {
+      try {
+        let joined = '';
+        for (let i = 1; i <= activeTransfer.total; i++) {
+          joined += activeTransfer.parts.get(i);
+        }
+        const payloadBytes = decodeBase45(joined);
+        const computedCrc = crc32Hex(payloadBytes);
+        if (computedCrc !== activeTransfer.crc) {
+          setStatus(`CRC mismatch (expected ${activeTransfer.crc}, got ${computedCrc}). Please rescan.`, 'err');
+          return;
+        }
+
+        const rawBytes = activeTransfer.kind === 'Z' ? await zlibInflate(payloadBytes) : payloadBytes;
+        const jsonText = new TextDecoder('utf-8').decode(rawBytes);
+        const envelope = JSON.parse(jsonText);
+
+        assembledStamp = envelope.stamp || 'session';
+        assembledFiles = {};
+        for (const f of envelope.files || []) {
+          assembledFiles[f.p] = f.c;
+        }
+        const ratio = Math.round((1 - payloadBytes.length / rawBytes.length) * 100);
+        const note = activeTransfer.kind === 'Z'
+          ? `Verified CRC-32 ${computedCrc} & inflated ${payloadBytes.length} B → ${rawBytes.length} B (-${ratio}%).`
+          : `Verified CRC-32 ${computedCrc} (${rawBytes.length} B).`;
+        showAssembledResult(note);
+        stopCamera();
+      } catch (err) {
+        setStatus(`Decode error: ${err.message}`, 'err');
+      }
+    }
+
+    function parseSimpleMetric(yaml, key) {
+      const m = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(yaml || '');
+      return m ? m[1].replace(/["']/g, '').trim() : null;
+    }
+
+    function showAssembledResult(statusNote) {
+      setStatus(`✓ Complete! ${statusNote}`, 'ok');
+      elResultCard.classList.remove('hidden');
+
+      // Extract quick stats if session.yaml or scorecard.yaml is present
+      let sessionText = '';
+      for (const [k, v] of Object.entries(assembledFiles)) {
+        if (k.endsWith('.session.yaml') || k.endsWith('.scorecard.yaml')) {
+          sessionText += '\n' + v;
+        }
+      }
+      const totalScore = parseSimpleMetric(sessionText, 'total_score') || '--';
+      const xCount = parseSimpleMetric(sessionText, 'x_count') || '0';
+      const avgDraw = parseSimpleMetric(sessionText, 'avg_draw_time_ms');
+      const avgHr = parseSimpleMetric(sessionText, 'avg_hr_bpm');
+      const drawText = avgDraw && Number(avgDraw) > 0 ? (Number(avgDraw) / 1000).toFixed(2) + 's' : '--';
+      const hrText = avgHr && Number(avgHr) > 0 ? `${avgHr} bpm` : '--';
+
+      elStatsGrid.innerHTML = `
+        <div class="stat"><b>${totalScore}</b><span>Score (${xCount}X)</span></div>
+        <div class="stat"><b>${drawText}</b><span>Avg Draw</span></div>
+        <div class="stat"><b>${hrText}</b><span>Avg HR</span></div>
+      `;
+
+      lastZipBlob = buildZipBlob(assembledFiles);
+
+      // Show Web Share API button on mobile browsers that support sharing files
+      if (navigator.canShare) {
+        const testFile = new File([lastZipBlob], `archery-${assembledStamp}.oadf.zip`, { type: 'application/zip' });
+        if (navigator.canShare({ files: [testFile] })) {
+          elBtnShare.classList.remove('hidden');
+        }
+      }
+
+      elFileList.innerHTML = '';
+      elPreviewBox.classList.add('hidden');
+
+      for (const [path, content] of Object.entries(assembledFiles)) {
+        const row = document.createElement('div');
+        row.className = 'file-item';
+        const shortName = path.split('/').pop();
+        row.innerHTML = `
+          <div>
+            <div class="file-name">${path}</div>
+            <div class="file-size">${content.length} chars</div>
+          </div>
+          <div class="row">
+            <button class="btn-view">View</button>
+            <button class="btn-cyan btn-dl">Save</button>
+          </div>
+        `;
+        row.querySelector('.btn-view').onclick = () => {
+          elPreviewBox.textContent = `# ${path}\n\n${content}`;
+          elPreviewBox.classList.remove('hidden');
+        };
+        row.querySelector('.btn-dl').onclick = () => {
+          const mime = shortName.endsWith('.csv') ? 'text/csv;charset=utf-8' : 'text/yaml;charset=utf-8';
+          triggerDownload(new Blob([content], { type: mime }), shortName);
+        };
+        elFileList.appendChild(row);
+      }
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+
+    // ---- Camera Scanner Loop (BarcodeDetector + jsQR fallback) ----
+    let stream = null;
+    let scanning = false;
+    let detector = null;
+    const video = document.getElementById('video');
+    const videoBox = document.getElementById('videoBox');
+    const canvas = document.getElementById('scanCanvas');
+    const ctx2d = canvas.getContext('2d', { willReadFrequently: true });
+
+    async function startCamera() {
+      try {
+        if ('BarcodeDetector' in window) {
+          detector = new BarcodeDetector({ formats: ['qr_code'] });
+        }
+      } catch (_) { detector = null; }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+        videoBox.classList.add('active');
+        document.getElementById('btnStartCam').classList.add('hidden');
+        document.getElementById('btnStopCam').classList.remove('hidden');
+        scanning = true;
+        setStatus('Camera active — hold over your Huawei Watch 5 QR code.');
+        requestAnimationFrame(scanTick);
+      } catch (err) {
+        setStatus(`Camera error: ${err.message}. You can use <b>Scan QR Photo</b> or paste text below.`, 'err');
+      }
+    }
+
+    function stopCamera() {
+      scanning = false;
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      videoBox.classList.remove('active');
+      document.getElementById('btnStartCam').classList.remove('hidden');
+      document.getElementById('btnStopCam').classList.add('hidden');
+    }
+
+    async function scanTick() {
+      if (!scanning) return;
+      if (video.readyState >= 2 && video.videoWidth > 0) {
+        try {
+          if (detector) {
+            const codes = await detector.detect(video);
+            for (const c of codes) {
+              if (c.rawValue) await ingestPayload(c.rawValue);
+            }
+          } else if (typeof window.jsQR === 'function') {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx2d.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imgData = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+            const code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+            if (code && code.data) await ingestPayload(code.data);
+          }
+        } catch (_) {}
+      }
+      if (scanning) setTimeout(() => requestAnimationFrame(scanTick), 140);
+    }
+
+    // Photo scan fallback
+    document.getElementById('fileImgInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const bmp = await createImageBitmap(file);
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      ctx2d.drawImage(bmp, 0, 0);
+      if ('BarcodeDetector' in window) {
+        const d = new BarcodeDetector({ formats: ['qr_code'] });
+        const codes = await d.detect(canvas);
+        if (codes.length > 0) {
+          await ingestPayload(codes[0].rawValue);
+          return;
+        }
+      }
+      if (typeof window.jsQR === 'function') {
+        const imgData = ctx2d.getImageData(0, 0, canvas.width, canvas.height);
+        const code = window.jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && code.data) {
+          await ingestPayload(code.data);
+          return;
+        }
+      }
+      setStatus('No QR code detected in that photo.', 'err');
+    });
+
+    document.getElementById('btnStartCam').onclick = startCamera;
+    document.getElementById('btnStopCam').onclick = stopCamera;
+    document.getElementById('btnReset').onclick = () => {
+      activeTransfer = null;
+      assembledFiles = null;
+      lastZipBlob = null;
+      elPills.innerHTML = '';
+      elResultCard.classList.add('hidden');
+      elBtnShare.classList.add('hidden');
+      setStatus('Cleared. Ready to scan a new Watch 5 OADF QR sequence.');
+    };
+    document.getElementById('btnAddManual').onclick = async () => {
+      const box = document.getElementById('manualInput');
+      const val = box.value.trim();
+      if (!val) return;
+      await ingestPayload(val);
+      box.value = '';
+    };
+    document.getElementById('btnDownloadZip').onclick = () => {
+      if (lastZipBlob) triggerDownload(lastZipBlob, `archery-${assembledStamp}.oadf.zip`);
+    };
+    elBtnShare.onclick = async () => {
+      if (!lastZipBlob || !navigator.share) return;
+      const file = new File([lastZipBlob], `archery-${assembledStamp}.oadf.zip`, { type: 'application/zip' });
+      try {
+        await navigator.share({ title: `OADF Archery Session ${assembledStamp}`, files: [file] });
+      } catch (_) {}
+    };
+  })();
+  </script>
+</body>
+</html>

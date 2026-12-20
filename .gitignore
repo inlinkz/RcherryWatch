@@ -1,0 +1,25 @@
+# HarmonyOS / DevEco Studio
+.hvigor/
+oh_modules/
+**/oh_modules/
+**/build/
+**/.preview/
+build/
+.idea/
+local.properties
+.cxx/
+*.har
+*.hap
+*.app
+
+# Apple / Xcode
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# OS / Editor
+.DS_Store
+Thumbs.db
