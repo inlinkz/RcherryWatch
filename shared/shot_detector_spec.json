@@ -1,0 +1,49 @@
+{
+  "version": 2,
+  "description": "Shared Archery Draw -> Anchor -> Release state machine constants and thresholds for Apple Watch (Swift) and Huawei Watch (ArkTS).",
+  "sampleIntervalMs": 20,
+  "gravityAlpha": 0.85,
+  "minHoldToLockMs": 450,
+  "minValidShotMs": 650,
+  "maxHoldTimeoutMs": 20000,
+  "cooldownMs": 1250,
+  "abortLowerDurationMs": 700,
+  "uiEmitIntervalMs": 80,
+  "drawMotionWindowMs": 2500,
+  "minDrawMotionAngleDeg": 22.0,
+  "minDrawMotionAccel": 1.35,
+  "minDrawMotionGyro": 0.90,
+  "calibratedAnchorMaxAngleDeg": 25.0,
+  "calibratedAnchorExitAngleDeg": 35.0,
+  "uncalibrated": {
+    "maxFlatGzRatio": 0.92,
+    "maxHangingGxRatio": 0.78
+  },
+  "stringHandBoost": 1.25,
+  "thresholds": {
+    "LOW": {
+      "holdAccelMax": 1.15,
+      "holdGyroMax": 0.55,
+      "releaseAccelMin": 6.5,
+      "releaseGyroMin": 4.2,
+      "releaseCombinedAccel": 4.6,
+      "releaseCombinedGyro": 2.4
+    },
+    "MEDIUM": {
+      "holdAccelMax": 1.30,
+      "holdGyroMax": 0.65,
+      "releaseAccelMin": 4.6,
+      "releaseGyroMin": 3.1,
+      "releaseCombinedAccel": 3.3,
+      "releaseCombinedGyro": 1.8
+    },
+    "HIGH": {
+      "holdAccelMax": 1.45,
+      "holdGyroMax": 0.75,
+      "releaseAccelMin": 3.4,
+      "releaseGyroMin": 2.2,
+      "releaseCombinedAccel": 2.5,
+      "releaseCombinedGyro": 1.35
+    }
+  }
+}

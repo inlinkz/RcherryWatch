@@ -1,0 +1,102 @@
+{
+  "description": "Golden 50 Hz IMU test vectors for ShotDetector parity between Apple Watch and Huawei Watch.",
+  "scenarios": [
+    {
+      "name": "idle_on_table",
+      "sensitivity": "MEDIUM",
+      "watchHand": "BOW_HAND",
+      "calibration": null,
+      "description": "Watch lying flat on a table (gz = 9.81) must stay IDLE and never lock into HOLDING.",
+      "steps": [
+        { "repeat": 150, "dtMs": 20, "ax": 0.0, "ay": 0.0, "az": 9.81, "gx": 0.0, "gy": 0.0, "gz": 0.0 }
+      ],
+      "expect": {
+        "neverStates": ["HOLDING", "RELEASED"],
+        "finalState": "IDLE",
+        "shotCount": 0
+      }
+    },
+    {
+      "name": "idle_steady_45deg_no_draw",
+      "sensitivity": "MEDIUM",
+      "watchHand": "BOW_HAND",
+      "calibration": null,
+      "description": "Watch held steady at 45 deg diagonal (reading watch / resting) without prior draw motion must stay IDLE.",
+      "steps": [
+        { "repeat": 150, "dtMs": 20, "ax": 0.0, "ay": -6.93, "az": 6.93, "gx": 0.01, "gy": 0.01, "gz": 0.01 }
+      ],
+      "expect": {
+        "neverStates": ["HOLDING", "RELEASED"],
+        "finalState": "IDLE",
+        "shotCount": 0
+      }
+    },
+    {
+      "name": "bow_hand_draw_hold_release",
+      "sensitivity": "MEDIUM",
+      "watchHand": "BOW_HAND",
+      "calibration": null,
+      "description": "Arm starts at rest, raises with motion to 45 deg bow-hand posture, holds steady, then releases with recoil.",
+      "steps": [
+        { "repeat": 20, "dtMs": 20, "ax": 8.5, "ay": 0.0, "az": 4.9, "gx": 0.02, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 15, "dtMs": 20, "ax": 2.0, "ay": -7.8, "az": 7.4, "gx": 1.4, "gy": 0.6, "gz": 0.3 },
+        { "repeat": 65, "dtMs": 20, "ax": 0.05, "ay": -6.93, "az": 6.93, "gx": 0.03, "gy": 0.02, "gz": 0.01 },
+        { "repeat": 1,  "dtMs": 20, "ax": 6.2, "ay": -5.0, "az": 7.5, "gx": 1.5, "gy": 1.0, "gz": 0.5 },
+        { "repeat": 70, "dtMs": 20, "ax": 0.0, "ay": -6.93, "az": 6.93, "gx": 0.0, "gy": 0.0, "gz": 0.0 }
+      ],
+      "expect": {
+        "mustReachStates": ["DRAWING", "HOLDING", "RELEASED"],
+        "finalState": "IDLE",
+        "shotCount": 1,
+        "minDrawTimeMs": 900
+      }
+    },
+    {
+      "name": "bow_hand_smooth_letdown",
+      "sensitivity": "MEDIUM",
+      "watchHand": "BOW_HAND",
+      "calibration": null,
+      "description": "Raises into anchor hold, then smoothly lowers back to rest without a release spike -> aborts to IDLE.",
+      "steps": [
+        { "repeat": 20, "dtMs": 20, "ax": 8.5, "ay": 0.0, "az": 4.9, "gx": 0.02, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 15, "dtMs": 20, "ax": 2.0, "ay": -7.8, "az": 7.4, "gx": 1.4, "gy": 0.6, "gz": 0.3 },
+        { "repeat": 40, "dtMs": 20, "ax": 0.02, "ay": -6.93, "az": 6.93, "gx": 0.02, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 5,  "dtMs": 20, "ax": 2.1,  "ay": -5.2,  "az": 6.4,  "gx": 0.3,  "gy": 0.2,  "gz": 0.1 },
+        { "repeat": 5,  "dtMs": 20, "ax": 4.3,  "ay": -3.5,  "az": 5.9,  "gx": 0.3,  "gy": 0.2,  "gz": 0.1 },
+        { "repeat": 5,  "dtMs": 20, "ax": 6.4,  "ay": -1.7,  "az": 5.4,  "gx": 0.3,  "gy": 0.2,  "gz": 0.1 },
+        { "repeat": 45, "dtMs": 20, "ax": 8.5,  "ay": 0.0,   "az": 4.9,  "gx": 0.05, "gy": 0.05, "gz": 0.02 }
+      ],
+      "expect": {
+        "mustReachStates": ["DRAWING", "HOLDING"],
+        "neverStates": ["RELEASED"],
+        "finalState": "IDLE",
+        "shotCount": 0
+      }
+    },
+    {
+      "name": "calibrated_anchor_rejects_wrong_posture",
+      "sensitivity": "MEDIUM",
+      "watchHand": "BOW_HAND",
+      "calibration": {
+        "rest":   { "x": 0.866, "y": 0.0,    "z": 0.5 },
+        "anchor": { "x": 0.0,   "y": -0.707, "z": 0.707 }
+      },
+      "description": "With calibration, raising to a wrong orientation stays out of HOLDING; raising to calibrated anchor locks and detects shot.",
+      "steps": [
+        { "repeat": 20, "dtMs": 20, "ax": 8.5, "ay": 0.0, "az": 4.9, "gx": 0.01, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 15, "dtMs": 20, "ax": 1.5, "ay": 7.5, "az": 7.0, "gx": 1.2, "gy": 0.5, "gz": 0.2 },
+        { "repeat": 40, "dtMs": 20, "ax": 0.0, "ay": 6.93, "az": 6.93, "gx": 0.01, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 20, "dtMs": 20, "ax": 8.5, "ay": 0.0, "az": 4.9, "gx": 0.5, "gy": 0.2, "gz": 0.1 },
+        { "repeat": 15, "dtMs": 20, "ax": 2.0, "ay": -7.8, "az": 7.4, "gx": 1.4, "gy": 0.6, "gz": 0.3 },
+        { "repeat": 65, "dtMs": 20, "ax": 0.05, "ay": -6.93, "az": 6.93, "gx": 0.02, "gy": 0.01, "gz": 0.01 },
+        { "repeat": 1,  "dtMs": 20, "ax": 6.2, "ay": -5.0, "az": 7.5, "gx": 1.5, "gy": 1.0, "gz": 0.5 },
+        { "repeat": 70, "dtMs": 20, "ax": 0.0, "ay": -6.93, "az": 6.93, "gx": 0.0, "gy": 0.0, "gz": 0.0 }
+      ],
+      "expect": {
+        "mustReachStates": ["DRAWING", "HOLDING", "RELEASED"],
+        "finalState": "IDLE",
+        "shotCount": 1
+      }
+    }
+  ]
+}

@@ -2,9 +2,32 @@ import Foundation
 
 public enum DetectorState: String, Codable, Sendable, CaseIterable {
     case IDLE
+    case DRAWING
     case HOLDING
     case RELEASED
     case COOLDOWN
+}
+
+public struct GravityVector: Codable, Sendable, Equatable {
+    public var x: Double
+    public var y: Double
+    public var z: Double
+
+    public init(x: Double, y: Double, z: Double) {
+        self.x = x
+        self.y = y
+        self.z = z
+    }
+}
+
+public struct HandCalibration: Codable, Sendable, Equatable {
+    public var rest: GravityVector?
+    public var anchor: GravityVector?
+
+    public init(rest: GravityVector? = nil, anchor: GravityVector? = nil) {
+        self.rest = rest
+        self.anchor = anchor
+    }
 }
 
 public enum SensitivityLevel: String, Codable, Sendable, CaseIterable {
@@ -161,6 +184,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var hapticsEnabled: Bool
     public var trackHeartRate: Bool
     public var keepScreenOn: Bool
+    public var bowCalibration: HandCalibration?
+    public var stringCalibration: HandCalibration?
 
     public init(
         arrowsPerEnd: Int = 3,
@@ -171,7 +196,9 @@ public struct AppSettings: Codable, Sendable, Equatable {
         autoPromptScore: Bool = true,
         hapticsEnabled: Bool = true,
         trackHeartRate: Bool = true,
-        keepScreenOn: Bool = true
+        keepScreenOn: Bool = true,
+        bowCalibration: HandCalibration? = nil,
+        stringCalibration: HandCalibration? = nil
     ) {
         self.arrowsPerEnd = arrowsPerEnd
         self.distanceMeters = distanceMeters
@@ -182,6 +209,20 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.hapticsEnabled = hapticsEnabled
         self.trackHeartRate = trackHeartRate
         self.keepScreenOn = keepScreenOn
+        self.bowCalibration = bowCalibration
+        self.stringCalibration = stringCalibration
+    }
+
+    public func calibration(for hand: WatchHand) -> HandCalibration? {
+        hand == .BOW_HAND ? bowCalibration : stringCalibration
+    }
+
+    public mutating func setCalibration(_ cal: HandCalibration?, for hand: WatchHand) {
+        if hand == .BOW_HAND {
+            bowCalibration = cal
+        } else {
+            stringCalibration = cal
+        }
     }
 }
 

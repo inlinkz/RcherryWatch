@@ -27,9 +27,17 @@ final class ShotDetectorService {
 
     var isRunning: Bool { running }
 
-    func configure(sensitivity: SensitivityLevel, watchHand: WatchHand) {
+    func configure(sensitivity: SensitivityLevel, watchHand: WatchHand, calibration: HandCalibration? = nil) {
         sensorQueue.addOperation { [weak self] in
-            self?.engine.configure(sensitivity: sensitivity, watchHand: watchHand)
+            self?.engine.configure(sensitivity: sensitivity, watchHand: watchHand, calibration: calibration)
+        }
+    }
+
+    func captureGravityUnitVector() async -> GravityVector? {
+        await withCheckedContinuation { continuation in
+            sensorQueue.addOperation { [weak self] in
+                continuation.resume(returning: self?.engine.currentGravityUnitVector())
+            }
         }
     }
 

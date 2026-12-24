@@ -29,37 +29,31 @@ public struct ShotDetectorEvents: Sendable, Equatable {
     }
 }
 
-private struct DetectorThresholds {
-    let holdAccelMax: Double
-    let holdGyroMax: Double
-    let releaseAccelMin: Double
-    let releaseGyroMin: Double
-    let releaseCombinedAccel: Double
-    let releaseCombinedGyro: Double
-}
-
 /**
- * Pure-Swift Archery Draw -> Hold -> Release physics state machine.
- * Exact parity with Huawei Watch 5 `ShotDetectorService.ets`:
+ * Pure-Swift Archery Draw -> Anchor -> Release physics state machine.
+ * Uses constants & thresholds generated from `RcherryWatch/shared/shot_detector_spec.json`
+ * for exact parity with Huawei Watch 5 `ShotDetectorService.ets`:
  *   - 50 Hz IMU input (20 ms interval) with exponential low-pass gravity separation (alpha = 0.85)
- *   - Forearm elevation gate (|pitch| < 48 deg)
- *   - Retroactive anchor lock after >= 450 ms of steady raised posture
+ *   - 3D anchor orientation gate (calibrated rest/anchor vectors or uncalibrated 3D window)
+ *   - Mandatory DRAWING transition gate (requires recent raise/draw motion before locking HOLDING)
+ *   - Retroactive anchor lock after >= 450 ms of steady posture inside anchor zone
  *   - Release detection after >= 650 ms via linear accel spike, gyro spike, or combined impulse
- *   - Smooth let-down abort after >= 700 ms lowered
+ *   - Smooth let-down abort after >= 700 ms outside anchor zone
  *   - 20 s safety timeout and 1.25 s post-shot cooldown
  */
 public final class ShotDetectorEngine: @unchecked Sendable {
-    public static let gravityAlpha: Double = 0.85
-    public static let minHoldToLockMs: Int64 = 450
-    public static let minValidShotMs: Int64 = 650
-    public static let maxHoldTimeoutMs: Int64 = 20_000
-    public static let cooldownMs: Int64 = 1_250
-    public static let abortLowerDurationMs: Int64 = 700
-    public static let uiEmitIntervalMs: Int64 = 80
+    public static let gravityAlpha: Double = ShotDetectorConfig.gravityAlpha
+    public static let minHoldToLockMs: Int64 = ShotDetectorConfig.minHoldToLockMs
+    public static let minValidShotMs: Int64 = ShotDetectorConfig.minValidShotMs
+    public static let maxHoldTimeoutMs: Int64 = ShotDetectorConfig.maxHoldTimeoutMs
+    public static let cooldownMs: Int64 = ShotDetectorConfig.cooldownMs
+    public static let abortLowerDurationMs: Int64 = ShotDetectorConfig.abortLowerDurationMs
+    public static let uiEmitIntervalMs: Int64 = ShotDetectorConfig.uiEmitIntervalMs
 
     public private(set) var state: DetectorState = .IDLE
     public private(set) var sensitivity: SensitivityLevel = .MEDIUM
     public private(set) var watchHand: WatchHand = .BOW_HAND
+    public private(set) var calibration: HandCalibration? = nil
     public var sensorAvailable: Bool = false
 
     // Low-pass gravity filter state
@@ -67,6 +61,10 @@ public final class ShotDetectorEngine: @unchecked Sendable {
     private var gy: Double = 0
     private var gz: Double = 9.81
     private var gravityInitialized: Bool = false
+
+    // Draw-transition tracking
+    private var baselineUnitG: GravityVector? = nil
+    private var lastDrawMotionMs: Int64 = 0
 
     // Filtered telemetry
     private var latestLinearAccel: Double = 0
@@ -87,9 +85,14 @@ public final class ShotDetectorEngine: @unchecked Sendable {
 
     public init() {}
 
-    public func configure(sensitivity: SensitivityLevel, watchHand: WatchHand) {
+    public func configure(
+        sensitivity: SensitivityLevel,
+        watchHand: WatchHand,
+        calibration: HandCalibration? = nil
+    ) {
         self.sensitivity = sensitivity
         self.watchHand = watchHand
+        self.calibration = calibration
     }
 
     public func reset(nextState: DetectorState = .IDLE, resetGravity: Bool = false) {
@@ -101,9 +104,12 @@ public final class ShotDetectorEngine: @unchecked Sendable {
         holdPeakGyro = 0
         if nextState == .IDLE {
             cooldownEndMs = 0
+            lastDrawMotionMs = 0
         }
         if resetGravity {
             gravityInitialized = false
+            baselineUnitG = nil
+            lastDrawMotionMs = 0
             lastUiEmitMs = 0
         }
     }
@@ -111,6 +117,11 @@ public final class ShotDetectorEngine: @unchecked Sendable {
     public func resetPeaks() {
         peakAccelSinceReset = 0
         peakGyroSinceReset = 0
+    }
+
+    public func currentGravityUnitVector() -> GravityVector? {
+        guard gravityInitialized else { return nil }
+        return Self.normalizeVec(gx, gy, gz)
     }
 
     public func processGyroscope(x: Double, y: Double, z: Double) {
@@ -132,6 +143,7 @@ public final class ShotDetectorEngine: @unchecked Sendable {
             gy = ay
             gz = az
             gravityInitialized = true
+            baselineUnitG = Self.normalizeVec(ax, ay, az)
             return events
         }
 
@@ -153,20 +165,33 @@ public final class ShotDetectorEngine: @unchecked Sendable {
             holdPeakAccel = linAccel
         }
 
-        let gNorm = sqrt(gx * gx + gy * gy + gz * gz)
-        let safeG = gNorm > 0.1 ? gNorm : 9.81
-        let forearmSin = max(-1.0, min(1.0, gx / safeG))
+        let unitG = Self.normalizeVec(gx, gy, gz)
+        let forearmSin = max(-1.0, min(1.0, unitG.x))
         let pitchDeg = asin(forearmSin) * (180.0 / .pi)
         latestPitchDeg = pitchDeg
 
-        let isRaised = abs(pitchDeg) < 48.0
-        latestIsRaised = isRaised
+        if baselineUnitG == nil {
+            baselineUnitG = unitG
+        }
+        if let baseline = baselineUnitG {
+            let angleFromBaseline = Self.angleDegBetween(unitG, baseline)
+            if angleFromBaseline >= ShotDetectorConfig.minDrawMotionAngleDeg
+                || linAccel >= ShotDetectorConfig.minDrawMotionAccel
+                || latestGyroMag >= ShotDetectorConfig.minDrawMotionGyro
+            {
+                lastDrawMotionMs = nowMs
+            }
+        }
+
+        let inAnchor = isInAnchorZone(unitG: unitG, currentlyHolding: state == .HOLDING)
+        latestIsRaised = inAnchor
 
         stepStateMachine(
             nowMs: nowMs,
             linAccel: linAccel,
             gyroMag: latestGyroMag,
-            isRaised: isRaised,
+            inAnchor: inAnchor,
+            unitG: unitG,
             events: &events
         )
 
@@ -227,58 +252,84 @@ public final class ShotDetectorEngine: @unchecked Sendable {
         )
     }
 
-    private func thresholds() -> DetectorThresholds {
-        let handBoost: Double = watchHand == .STRING_HAND ? 1.25 : 1.0
-        switch sensitivity {
-        case .HIGH:
-            return DetectorThresholds(
-                holdAccelMax: 1.45,
-                holdGyroMax: 0.75,
-                releaseAccelMin: 3.4 * handBoost,
-                releaseGyroMin: 2.2 * handBoost,
-                releaseCombinedAccel: 2.5 * handBoost,
-                releaseCombinedGyro: 1.35 * handBoost
-            )
-        case .LOW:
-            return DetectorThresholds(
-                holdAccelMax: 1.15,
-                holdGyroMax: 0.55,
-                releaseAccelMin: 6.5 * handBoost,
-                releaseGyroMin: 4.2 * handBoost,
-                releaseCombinedAccel: 4.6 * handBoost,
-                releaseCombinedGyro: 2.4 * handBoost
-            )
-        case .MEDIUM:
-            return DetectorThresholds(
-                holdAccelMax: 1.30,
-                holdGyroMax: 0.65,
-                releaseAccelMin: 4.6 * handBoost,
-                releaseGyroMin: 3.1 * handBoost,
-                releaseCombinedAccel: 3.3 * handBoost,
-                releaseCombinedGyro: 1.8 * handBoost
-            )
+    private func isInAnchorZone(unitG: GravityVector, currentlyHolding: Bool) -> Bool {
+        if let anchorRaw = calibration?.anchor {
+            let anchor = Self.normalizeVec(anchorRaw.x, anchorRaw.y, anchorRaw.z)
+            let angleToAnchor = Self.angleDegBetween(unitG, anchor)
+            let maxDeg = currentlyHolding
+                ? ShotDetectorConfig.calibratedAnchorExitAngleDeg
+                : ShotDetectorConfig.calibratedAnchorMaxAngleDeg
+            if angleToAnchor > maxDeg {
+                return false
+            }
+            if let restRaw = calibration?.rest {
+                let rest = Self.normalizeVec(restRaw.x, restRaw.y, restRaw.z)
+                let angleToRest = Self.angleDegBetween(unitG, rest)
+                if angleToAnchor >= angleToRest {
+                    return false
+                }
+            }
+            return true
         }
+
+        // Uncalibrated fallback:
+        // Reject arm hanging straight down (|gx| / gNorm > 0.78) and watch lying flat (|gz| / gNorm > 0.92).
+        // Allows bow-hand 45 deg diagonal grip (gz / gNorm ~ 0.71) and string-hand anchor tilt.
+        if abs(unitG.x) > ShotDetectorConfig.uncalibratedMaxHangingGxRatio {
+            return false
+        }
+        if abs(unitG.z) > ShotDetectorConfig.uncalibratedMaxFlatGzRatio {
+            return false
+        }
+        return true
     }
 
     private func stepStateMachine(
         nowMs: Int64,
         linAccel: Double,
         gyroMag: Double,
-        isRaised: Bool,
+        inAnchor: Bool,
+        unitG: GravityVector,
         events: inout ShotDetectorEvents
     ) {
-        let t = thresholds()
+        let t = ShotDetectorConfig.thresholds(sensitivity: sensitivity, watchHand: watchHand)
 
         switch state {
         case .COOLDOWN, .RELEASED:
             if nowMs >= cooldownEndMs {
                 reset(nextState: .IDLE)
+                baselineUnitG = unitG
                 events.stateChange = (.IDLE, 0)
             }
 
         case .IDLE:
+            let hasRecentDrawMotion = lastDrawMotionMs > 0
+                && (nowMs - lastDrawMotionMs) <= ShotDetectorConfig.drawMotionWindowMs
             let isSteady = linAccel <= t.holdAccelMax && gyroMag <= t.holdGyroMax
-            if isRaised && isSteady {
+
+            if hasRecentDrawMotion && inAnchor {
+                state = .DRAWING
+                steadyStartMs = isSteady ? nowMs : 0
+                events.stateChange = (.DRAWING, 0)
+            } else if !inAnchor && isSteady {
+                // Refresh resting baseline while stationary outside anchor
+                baselineUnitG = unitG
+            }
+
+        case .DRAWING:
+            let hasRecentDrawMotion = lastDrawMotionMs > 0
+                && (nowMs - lastDrawMotionMs) <= ShotDetectorConfig.drawMotionWindowMs
+            let isSteady = linAccel <= t.holdAccelMax && gyroMag <= t.holdGyroMax
+
+            if !inAnchor {
+                if !hasRecentDrawMotion {
+                    reset(nextState: .IDLE)
+                    events.stateChange = (.IDLE, 0)
+                }
+                return
+            }
+
+            if isSteady {
                 if steadyStartMs == 0 {
                     steadyStartMs = nowMs
                 } else if nowMs - steadyStartMs >= Self.minHoldToLockMs {
@@ -298,6 +349,7 @@ public final class ShotDetectorEngine: @unchecked Sendable {
 
             if elapsedMs > Self.maxHoldTimeoutMs {
                 reset(nextState: .IDLE)
+                baselineUnitG = unitG
                 events.stateChange = (.IDLE, 0)
                 return
             }
@@ -327,17 +379,31 @@ public final class ShotDetectorEngine: @unchecked Sendable {
                 return
             }
 
-            if !isRaised {
+            if !inAnchor {
                 if loweredStartMs == 0 {
                     loweredStartMs = nowMs
                 } else if nowMs - loweredStartMs >= Self.abortLowerDurationMs {
                     reset(nextState: .IDLE)
+                    baselineUnitG = unitG
                     events.stateChange = (.IDLE, 0)
                 }
             } else {
                 loweredStartMs = 0
             }
         }
+    }
+
+    private static func normalizeVec(_ x: Double, _ y: Double, _ z: Double) -> GravityVector {
+        let n = sqrt(x * x + y * y + z * z)
+        if n < 1e-6 {
+            return GravityVector(x: 0, y: 0, z: 1)
+        }
+        return GravityVector(x: x / n, y: y / n, z: z / n)
+    }
+
+    private static func angleDegBetween(_ a: GravityVector, _ b: GravityVector) -> Double {
+        let dot = max(-1.0, min(1.0, a.x * b.x + a.y * b.y + a.z * b.z))
+        return acos(dot) * (180.0 / .pi)
     }
 
     private static func round2(_ value: Double) -> Double {

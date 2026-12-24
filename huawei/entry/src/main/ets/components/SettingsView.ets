@@ -11,10 +11,14 @@ export struct SettingsView {
   @Prop settings: AppSettings;
   @Prop telemetry: SensorTelemetry;
   @Prop hrStatus: HeartRateStatus;
+  @Prop calibrationStatus: string = '';
   onUpdateSettings: (next: AppSettings) => void = () => {};
   onSimulateShot: () => void = () => {};
   onResetPeaks: () => void = () => {};
   onExportNow: () => void = () => {};
+  onCalibrateRest: () => void = () => {};
+  onCalibrateAnchor: () => void = () => {};
+  onClearCalibration: () => void = () => {};
 
   private cloneWith(
     arrowsPerEnd: number,
@@ -35,7 +39,9 @@ export struct SettingsView {
       autoPromptScore: autoPromptScore,
       hapticsEnabled: hapticsEnabled,
       trackHeartRate: trackHeartRate,
-      keepScreenOn: keepScreenOn
+      keepScreenOn: keepScreenOn,
+      bowCalibration: this.settings.bowCalibration,
+      stringCalibration: this.settings.stringCalibration
     };
     return updated;
   }
@@ -280,6 +286,97 @@ export struct SettingsView {
         }
         .width('100%')
         .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+        .borderRadius(12)
+        .backgroundColor('#18181B')
+
+        // Calibration Card (per active Watch Wrist)
+        Column({ space: 5 }) {
+          Row() {
+            Text(`CALIBRATION (${this.settings.watchHand === WatchHand.BOW_HAND ? 'BOW' : 'STRING'})`)
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FACC15')
+            Blank()
+            Text(
+              (this.settings.watchHand === WatchHand.BOW_HAND
+                ? this.settings.bowCalibration?.anchor
+                : this.settings.stringCalibration?.anchor) !== undefined
+                ? 'CUSTOM'
+                : 'DEFAULT'
+            )
+              .fontSize(9)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(
+                (this.settings.watchHand === WatchHand.BOW_HAND
+                  ? this.settings.bowCalibration?.anchor
+                  : this.settings.stringCalibration?.anchor) !== undefined
+                  ? '#22C55E'
+                  : '#9CA3AF'
+              )
+          }
+          .width('100%')
+
+          if (this.calibrationStatus.length > 0) {
+            Text(this.calibrationStatus)
+              .fontSize(10)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#38BDF8')
+          } else {
+            Text(
+              `Rest: ${(this.settings.watchHand === WatchHand.BOW_HAND
+                ? this.settings.bowCalibration?.rest
+                : this.settings.stringCalibration?.rest) !== undefined ? 'OK' : '--'} · ` +
+              `Anchor: ${(this.settings.watchHand === WatchHand.BOW_HAND
+                ? this.settings.bowCalibration?.anchor
+                : this.settings.stringCalibration?.anchor) !== undefined ? 'OK' : '--'}`
+            )
+              .fontSize(10)
+              .fontColor('#D1D5DB')
+          }
+
+          Row({ space: 6 }) {
+            Button('Set Rest')
+              .layoutWeight(1)
+              .height(26)
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .backgroundColor('#2563EB')
+              .borderRadius(13)
+              .onClick(() => {
+                this.onCalibrateRest();
+              })
+
+            Button('Anchor (3s)')
+              .layoutWeight(1)
+              .height(26)
+              .fontSize(10)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#000000')
+              .backgroundColor('#FACC15')
+              .borderRadius(13)
+              .onClick(() => {
+                this.onCalibrateAnchor();
+              })
+          }
+          .width('100%')
+
+          if ((this.settings.watchHand === WatchHand.BOW_HAND
+            ? this.settings.bowCalibration
+            : this.settings.stringCalibration) !== undefined) {
+            Button('Reset Calibration')
+              .width('100%')
+              .height(22)
+              .fontSize(9)
+              .fontColor('#FCA5A5')
+              .backgroundColor(Color.Transparent)
+              .onClick(() => {
+                this.onClearCalibration();
+              })
+          }
+        }
+        .width('100%')
+        .padding(10)
         .borderRadius(12)
         .backgroundColor('#18181B')
 

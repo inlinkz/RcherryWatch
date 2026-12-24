@@ -21,12 +21,14 @@ final class ArcheryAppState: ObservableObject {
     @Published var activePage: Int = 0
     @Published var telemetry: SensorTelemetry = SensorTelemetry()
     @Published var hrStatus: HeartRateStatus = HeartRateStatus()
+    @Published var calibrationStatus: String? = nil
 
     private let detector = ShotDetectorService()
     private let heartRate = HeartRateService()
     private let storage = StorageService.shared
     private var hrAtCurrentDraw: Int = 0
     private var didStart = false
+    private var calibrationTask: Task<Void, Never>? = nil
 
     func onAppear() {
         guard !didStart else { return }
@@ -46,7 +48,11 @@ final class ArcheryAppState: ObservableObject {
             self?.appendHeartRateSample(sample)
         }
 
-        detector.configure(sensitivity: settings.sensitivity, watchHand: settings.watchHand)
+        detector.configure(
+            sensitivity: settings.sensitivity,
+            watchHand: settings.watchHand,
+            calibration: settings.calibration(for: settings.watchHand)
+        )
         detector.onStateChange = { [weak self] state, elapsedMs in
             guard let self else { return }
             let previous = self.detectorState
@@ -126,6 +132,8 @@ final class ArcheryAppState: ObservableObject {
         switch detectorState {
         case .HOLDING:
             return "#FACC15"
+        case .DRAWING:
+            return "#FB923C"
         case .RELEASED, .COOLDOWN:
             return "#22C55E"
         case .IDLE:
@@ -140,6 +148,8 @@ final class ArcheryAppState: ObservableObject {
         switch detectorState {
         case .HOLDING:
             return "AT DRAW"
+        case .DRAWING:
+            return "DRAWING"
         case .RELEASED, .COOLDOWN:
             return "RELEASED"
         case .IDLE:
@@ -153,6 +163,9 @@ final class ArcheryAppState: ObservableObject {
         }
         if detectorState == .HOLDING {
             return min(1.0, Double(liveDrawMs) / 6000.0)
+        }
+        if detectorState == .DRAWING {
+            return 0.5
         }
         return 1.0
     }
@@ -261,7 +274,11 @@ final class ArcheryAppState: ObservableObject {
     func updateSettings(_ next: AppSettings) {
         let hrChanged = next.trackHeartRate != settings.trackHeartRate
         settings = next
-        detector.configure(sensitivity: next.sensitivity, watchHand: next.watchHand)
+        detector.configure(
+            sensitivity: next.sensitivity,
+            watchHand: next.watchHand,
+            calibration: next.calibration(for: next.watchHand)
+        )
 
         if hrChanged {
             if next.trackHeartRate && trackingActive {
@@ -322,5 +339,59 @@ final class ArcheryAppState: ObservableObject {
 
     func closeExport() {
         exportTargetSession = nil
+    }
+
+    func calibrateRest() {
+        calibrationTask?.cancel()
+        calibrationTask = Task {
+            calibrationStatus = "Hold rest..."
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            guard let vec = await detector.captureGravityUnitVector() else {
+                calibrationStatus = "Sensor unavailable"
+                return
+            }
+            var next = settings
+            var cal = next.calibration(for: next.watchHand) ?? HandCalibration()
+            cal.rest = vec
+            next.setCalibration(cal, for: next.watchHand)
+            updateSettings(next)
+            HapticService.onDrawLocked(enabled: settings.hapticsEnabled)
+            calibrationStatus = "Rest saved"
+        }
+    }
+
+    func calibrateAnchorWithCountdown() {
+        calibrationTask?.cancel()
+        calibrationTask = Task {
+            for sec in stride(from: 3, through: 1, by: -1) {
+                calibrationStatus = "Raise bow... \(sec)"
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            calibrationStatus = "Hold anchor..."
+            HapticService.onDrawLocked(enabled: settings.hapticsEnabled)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+            guard let vec = await detector.captureGravityUnitVector() else {
+                calibrationStatus = "Sensor unavailable"
+                return
+            }
+            var next = settings
+            var cal = next.calibration(for: next.watchHand) ?? HandCalibration()
+            cal.anchor = vec
+            next.setCalibration(cal, for: next.watchHand)
+            updateSettings(next)
+            HapticService.onShotReleased(enabled: settings.hapticsEnabled)
+            calibrationStatus = "Anchor saved"
+        }
+    }
+
+    func clearCalibration() {
+        calibrationTask?.cancel()
+        var next = settings
+        next.setCalibration(nil, for: next.watchHand)
+        updateSettings(next)
+        calibrationStatus = "Reset to default"
     }
 }

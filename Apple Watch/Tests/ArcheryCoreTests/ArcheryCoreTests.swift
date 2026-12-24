@@ -84,37 +84,51 @@ final class ArcheryCoreTests: XCTestCase {
 
     // MARK: - ShotDetectorEngine Physics
 
-    func testDetectorHoldReleaseAndCooldown() {
-        let engine = ShotDetectorEngine()
-        engine.configure(sensitivity: .MEDIUM, watchHand: .BOW_HAND)
-
-        // Initialize gravity with raised horizontal forearm (gx=0, gy=0, gz=9.81)
-        var t: Int64 = 1000
-        _ = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-
+    private func raiseIntoBowHandAnchor(engine: ShotDetectorEngine, startMs: inout Int64) -> Bool {
+        _ = engine.processAccelerometer(ax: 8.5, ay: 0, az: 4.9, nowMs: startMs)
+        for _ in 0..<15 {
+            startMs += 20
+            engine.processGyroscope(x: 0.02, y: 0.01, z: 0.01)
+            _ = engine.processAccelerometer(ax: 8.5, ay: 0, az: 4.9, nowMs: startMs)
+        }
+        // Draw / raise motion toward 45 deg diagonal bow-hand posture
+        for _ in 0..<15 {
+            startMs += 20
+            engine.processGyroscope(x: 1.4, y: 0.6, z: 0.3)
+            _ = engine.processAccelerometer(ax: 2.0, ay: -7.8, az: 7.4, nowMs: startMs)
+        }
         var locked = false
-        for _ in 0..<25 { // 500 ms steady raised hold
-            t += 20
-            engine.processGyroscope(x: 0.05, y: 0.02, z: 0.01)
-            let ev = engine.processAccelerometer(ax: 0.1, ay: 0.0, az: 9.81, nowMs: t)
+        for _ in 0..<30 { // 600 ms steady hold at 45 deg diagonal
+            startMs += 20
+            engine.processGyroscope(x: 0.03, y: 0.02, z: 0.01)
+            let ev = engine.processAccelerometer(ax: 0.05, ay: -6.93, az: 6.93, nowMs: startMs)
             if let change = ev.stateChange, change.state == .HOLDING {
                 locked = true
             }
         }
-        XCTAssertTrue(locked, "Engine should lock into HOLDING after >= 450 ms steady raised hold")
+        return locked
+    }
+
+    func testDetectorHoldReleaseAndCooldown() {
+        let engine = ShotDetectorEngine()
+        engine.configure(sensitivity: .MEDIUM, watchHand: .BOW_HAND)
+
+        var t: Int64 = 1000
+        let locked = raiseIntoBowHandAnchor(engine: engine, startMs: &t)
+        XCTAssertTrue(locked, "Engine should lock into HOLDING after draw motion + >= 450 ms steady hold")
         XCTAssertEqual(engine.state, .HOLDING)
 
         // Hold steadily for another 600 ms (total hold > 650 ms)
         for _ in 0..<30 {
             t += 20
             engine.processGyroscope(x: 0.04, y: 0.02, z: 0.01)
-            _ = engine.processAccelerometer(ax: 0.05, ay: 0.0, az: 9.81, nowMs: t)
+            _ = engine.processAccelerometer(ax: 0.05, ay: -6.93, az: 6.93, nowMs: t)
         }
 
         // Sharp release recoil spike (> 4.6 m/s^2)
         t += 20
         engine.processGyroscope(x: 1.5, y: 1.0, z: 0.5)
-        let releaseEvents = engine.processAccelerometer(ax: 6.2, ay: 2.0, az: 9.81, nowMs: t)
+        let releaseEvents = engine.processAccelerometer(ax: 6.2, ay: -5.0, az: 7.5, nowMs: t)
         XCTAssertEqual(releaseEvents.stateChange?.state, .RELEASED)
         let shot = releaseEvents.shotDetected
         XCTAssertNotNil(shot)
@@ -126,7 +140,7 @@ final class ArcheryCoreTests: XCTestCase {
         var rearmed = false
         for _ in 0..<65 {
             t += 20
-            let ev = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
+            let ev = engine.processAccelerometer(ax: 0, ay: -6.93, az: 6.93, nowMs: t)
             if ev.stateChange?.state == .IDLE {
                 rearmed = true
                 break
@@ -139,25 +153,29 @@ final class ArcheryCoreTests: XCTestCase {
     func testDetectorSmoothLetDownAbortsWithoutShot() {
         let engine = ShotDetectorEngine()
         var t: Int64 = 1000
-        _ = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-
-        // Lock hold
-        for _ in 0..<26 {
-            t += 20
-            engine.processGyroscope(x: 0, y: 0, z: 0)
-            _ = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-        }
+        XCTAssertTrue(raiseIntoBowHandAnchor(engine: engine, startMs: &t))
         XCTAssertEqual(engine.state, .HOLDING)
 
-        // Smoothly lower arm (gravity along X => |pitch| > 48 deg) for ~1.5 s so low-pass filter crosses threshold and stays lowered >= 700 ms
+        // Smoothly lower arm back to rest
         var emittedShot = false
-        for _ in 0..<90 {
-            t += 20
-            engine.processGyroscope(x: 0.1, y: 0, z: 0)
-            let ev = engine.processAccelerometer(ax: 9.81, ay: 0, az: 0.2, nowMs: t)
-            if ev.shotDetected != nil {
-                emittedShot = true
+        let ramp: [(Double, Double, Double)] = [
+            (2.1, -5.2, 6.4),
+            (4.3, -3.5, 5.9),
+            (6.4, -1.7, 5.4)
+        ]
+        for (ax, ay, az) in ramp {
+            for _ in 0..<5 {
+                t += 20
+                engine.processGyroscope(x: 0.3, y: 0.2, z: 0.1)
+                let ev = engine.processAccelerometer(ax: ax, ay: ay, az: az, nowMs: t)
+                if ev.shotDetected != nil { emittedShot = true }
             }
+        }
+        for _ in 0..<45 {
+            t += 20
+            engine.processGyroscope(x: 0.05, y: 0.05, z: 0.02)
+            let ev = engine.processAccelerometer(ax: 8.5, ay: 0, az: 4.9, nowMs: t)
+            if ev.shotDetected != nil { emittedShot = true }
         }
         XCTAssertFalse(emittedShot)
         XCTAssertEqual(engine.state, .IDLE)
@@ -169,25 +187,28 @@ final class ArcheryCoreTests: XCTestCase {
         let str = ShotDetectorEngine()
         str.configure(sensitivity: .MEDIUM, watchHand: .STRING_HAND)
 
-        var t: Int64 = 1000
-        _ = bow.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-        _ = str.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
+        var tBow: Int64 = 1000
+        var tStr: Int64 = 1000
+        XCTAssertTrue(raiseIntoBowHandAnchor(engine: bow, startMs: &tBow))
+        XCTAssertTrue(raiseIntoBowHandAnchor(engine: str, startMs: &tStr))
 
-        for _ in 0..<50 { // 1000 ms raised steady hold
-            t += 20
+        for _ in 0..<25 {
+            tBow += 20
+            tStr += 20
             bow.processGyroscope(x: 0, y: 0, z: 0)
             str.processGyroscope(x: 0, y: 0, z: 0)
-            _ = bow.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-            _ = str.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
+            _ = bow.processAccelerometer(ax: 0, ay: -6.93, az: 6.93, nowMs: tBow)
+            _ = str.processAccelerometer(ax: 0, ay: -6.93, az: 6.93, nowMs: tStr)
         }
         XCTAssertEqual(bow.state, .HOLDING)
         XCTAssertEqual(str.state, .HOLDING)
 
         // Gravity low-pass filter has alpha=0.85, so raw step 6.0 m/s^2 gives linAccel=5.10 m/s^2,
         // which triggers BOW_HAND (4.6) but NOT STRING_HAND (4.6 * 1.25 = 5.75).
-        t += 20
-        let bowEv = bow.processAccelerometer(ax: 6.0, ay: 0, az: 9.81, nowMs: t)
-        let strEv = str.processAccelerometer(ax: 6.0, ay: 0, az: 9.81, nowMs: t)
+        tBow += 20
+        tStr += 20
+        let bowEv = bow.processAccelerometer(ax: 6.0, ay: -6.93, az: 6.93, nowMs: tBow)
+        let strEv = str.processAccelerometer(ax: 6.0, ay: -6.93, az: 6.93, nowMs: tStr)
         XCTAssertNotNil(bowEv.shotDetected)
         XCTAssertNil(strEv.shotDetected)
     }
@@ -195,19 +216,102 @@ final class ArcheryCoreTests: XCTestCase {
     func testDetectorSafetyTimeout() {
         let engine = ShotDetectorEngine()
         var t: Int64 = 1000
-        _ = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-        for _ in 0..<30 {
-            t += 20
-            engine.processGyroscope(x: 0, y: 0, z: 0)
-            _ = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
-        }
+        XCTAssertTrue(raiseIntoBowHandAnchor(engine: engine, startMs: &t))
         XCTAssertEqual(engine.state, .HOLDING)
 
         t += 21_000
-        let ev = engine.processAccelerometer(ax: 0, ay: 0, az: 9.81, nowMs: t)
+        let ev = engine.processAccelerometer(ax: 0, ay: -6.93, az: 6.93, nowMs: t)
         XCTAssertEqual(ev.stateChange?.state, .IDLE)
         XCTAssertNil(ev.shotDetected)
         XCTAssertEqual(engine.state, .IDLE)
+    }
+
+    func testSharedGoldenVectors() throws {
+        struct VectorFile: Decodable {
+            struct Step: Decodable {
+                let repeatCount: Int
+                let dtMs: Int64
+                let ax: Double
+                let ay: Double
+                let az: Double
+                let gx: Double
+                let gy: Double
+                let gz: Double
+                enum CodingKeys: String, CodingKey {
+                    case repeatCount = "repeat"
+                    case dtMs, ax, ay, az, gx, gy, gz
+                }
+            }
+            struct Expect: Decodable {
+                let mustReachStates: [String]?
+                let neverStates: [String]?
+                let finalState: String?
+                let shotCount: Int?
+                let minDrawTimeMs: Int?
+            }
+            struct Scenario: Decodable {
+                let name: String
+                let sensitivity: SensitivityLevel
+                let watchHand: WatchHand
+                let calibration: HandCalibration?
+                let steps: [Step]
+                let expect: Expect
+            }
+            let scenarios: [Scenario]
+        }
+
+        let thisFile = URL(fileURLWithPath: #filePath)
+        let vectorsUrl = thisFile
+            .deletingLastPathComponent() // ArcheryCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // Apple Watch
+            .deletingLastPathComponent() // RcherryWatch
+            .appendingPathComponent("shared")
+            .appendingPathComponent("test_vectors")
+            .appendingPathComponent("shot_detector_vectors.json")
+
+        let data = try Data(contentsOf: vectorsUrl)
+        let decoded = try JSONDecoder().decode(VectorFile.self, from: data)
+
+        for sc in decoded.scenarios {
+            let engine = ShotDetectorEngine()
+            engine.configure(sensitivity: sc.sensitivity, watchHand: sc.watchHand, calibration: sc.calibration)
+
+            var t: Int64 = 1000
+            var seenStates: Set<String> = [engine.state.rawValue]
+            var shots: [PendingShot] = []
+
+            for st in sc.steps {
+                for _ in 0..<st.repeatCount {
+                    t += st.dtMs
+                    engine.processGyroscope(x: st.gx, y: st.gy, z: st.gz)
+                    let ev = engine.processAccelerometer(ax: st.ax, ay: st.ay, az: st.az, nowMs: t)
+                    if let scEv = ev.stateChange {
+                        seenStates.insert(scEv.state.rawValue)
+                    }
+                    seenStates.insert(engine.state.rawValue)
+                    if let shot = ev.shotDetected {
+                        shots.append(shot)
+                    }
+                }
+            }
+
+            if let expectedFinal = sc.expect.finalState {
+                XCTAssertEqual(engine.state.rawValue, expectedFinal, "Scenario \(sc.name) finalState")
+            }
+            if let expectedCount = sc.expect.shotCount {
+                XCTAssertEqual(shots.count, expectedCount, "Scenario \(sc.name) shotCount")
+            }
+            for req in sc.expect.mustReachStates ?? [] {
+                XCTAssertTrue(seenStates.contains(req), "Scenario \(sc.name) missing state \(req)")
+            }
+            for forb in sc.expect.neverStates ?? [] {
+                XCTAssertFalse(seenStates.contains(forb), "Scenario \(sc.name) reached forbidden state \(forb)")
+            }
+            if let minDraw = sc.expect.minDrawTimeMs, let firstShot = shots.first {
+                XCTAssertGreaterThanOrEqual(firstShot.drawTimeMs, minDraw, "Scenario \(sc.name) minDrawTimeMs")
+            }
+        }
     }
 
     // MARK: - OADF Export & ZIP

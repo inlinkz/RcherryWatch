@@ -3,32 +3,37 @@ import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   DetectorState,
+  GravityVector,
+  HandCalibration,
   PendingShot,
   SensitivityLevel,
   SensorTelemetry,
   WatchHand
 } from '../model/ArcheryModels';
+import {
+  ABORT_LOWER_DURATION_MS,
+  CALIBRATED_ANCHOR_EXIT_ANGLE_DEG,
+  CALIBRATED_ANCHOR_MAX_ANGLE_DEG,
+  COOLDOWN_MS,
+  DRAW_MOTION_WINDOW_MS,
+  getDetectorThresholds,
+  GRAVITY_ALPHA,
+  MAX_HOLD_TIMEOUT_MS,
+  MIN_DRAW_MOTION_ACCEL,
+  MIN_DRAW_MOTION_ANGLE_DEG,
+  MIN_DRAW_MOTION_GYRO,
+  MIN_HOLD_TO_LOCK_MS,
+  MIN_VALID_SHOT_MS,
+  UI_EMIT_INTERVAL_MS,
+  UNCALIBRATED_MAX_FLAT_GZ_RATIO,
+  UNCALIBRATED_MAX_HANGING_GX_RATIO
+} from './ShotDetectorConfig.generated';
 
 const DOMAIN = 0x0001;
 const TAG = 'ShotDetector';
 
 // 50 Hz sensor sampling (20 ms = 20,000,000 ns)
 const SENSOR_INTERVAL_NS = 20000000;
-const GRAVITY_ALPHA = 0.85;
-const MIN_HOLD_TO_LOCK_MS = 450;
-const MIN_VALID_SHOT_MS = 650;
-const MAX_HOLD_TIMEOUT_MS = 20000;
-const COOLDOWN_MS = 1250;
-const ABORT_LOWER_DURATION_MS = 700;
-
-interface DetectorThresholds {
-  holdAccelMax: number;
-  holdGyroMax: number;
-  releaseAccelMin: number;
-  releaseGyroMin: number;
-  releaseCombinedAccel: number;
-  releaseCombinedGyro: number;
-}
 
 export interface ShotDetectorCallbacks {
   onStateChange: (state: DetectorState, elapsedMs: number) => void;
@@ -36,30 +41,30 @@ export interface ShotDetectorCallbacks {
   onTelemetry: (telemetry: SensorTelemetry) => void;
 }
 
+function normalizeVec(x: number, y: number, z: number): GravityVector {
+  const n = Math.sqrt(x * x + y * y + z * z);
+  if (n < 1e-6) {
+    return { x: 0, y: 0, z: 1 };
+  }
+  return { x: x / n, y: y / n, z: z / n };
+}
+
+function angleDegBetween(a: GravityVector, b: GravityVector): number {
+  const dot = Math.max(-1.0, Math.min(1.0, a.x * b.x + a.y * b.y + a.z * b.z));
+  return Math.acos(dot) * (180.0 / Math.PI);
+}
+
 /**
- * Automatic Archery Draw -> Hold -> Release Detector for Huawei Watch 5.
- *
- * Physics model:
- * 1. Bow Raise & Draw -> Anchor Hold (HOLDING):
- *    - Watch arm lifts from hanging posture into shooting orientation (gravity shifts off
- *      the down-arm axis) and stabilizes under full-draw tension (low linear acceleration
- *      and low rotational velocity for >= 450 ms).
- *    - Draw timer starts when the arm enters the stable raised posture (plus a brief
- *      raise offset so full anchor-to-release time is captured accurately).
- * 2. String Release (RELEASED):
- *    - Bowstring loose produces a sharp recoil/expansion impulse on the bow hand (or
- *      rapid snap-back on the string hand) exceeding linear accel & gyro thresholds.
- * 3. Abort / Let-Down:
- *    - If the archer smoothly lets down the bow without a release spike and drops the
- *      arm for > 700 ms, the detector cleanly resets to IDLE without recording a shot.
- * 4. Cooldown:
- *    - 1.25 s refractory period prevents follow-through vibrations from double-counting.
+ * Automatic Archery Draw -> Anchor -> Release Detector for Huawei Watch 5.
+ * Uses constants & thresholds generated from `RcherryWatch/shared/shot_detector_spec.json`
+ * for exact parity with Apple Watch `ShotDetectorEngine.swift`.
  */
 export class ShotDetectorService {
   private running: boolean = false;
   private state: DetectorState = DetectorState.IDLE;
   private sensitivity: SensitivityLevel = SensitivityLevel.MEDIUM;
   private watchHand: WatchHand = WatchHand.BOW_HAND;
+  private calibration: HandCalibration | undefined = undefined;
   private callbacks: ShotDetectorCallbacks | null = null;
 
   // Low-pass gravity filter for separating linear acceleration from gravity
@@ -67,6 +72,10 @@ export class ShotDetectorService {
   private gy: number = 0;
   private gz: number = 9.81;
   private gravityInitialized: boolean = false;
+
+  // Draw-transition tracking
+  private baselineUnitG: GravityVector | null = null;
+  private lastDrawMotionMs: number = 0;
 
   // Latest filtered telemetry
   private latestLinearAccel: number = 0;
@@ -93,9 +102,10 @@ export class ShotDetectorService {
     this.callbacks = callbacks;
   }
 
-  configure(sensitivity: SensitivityLevel, watchHand: WatchHand): void {
+  configure(sensitivity: SensitivityLevel, watchHand: WatchHand, calibration?: HandCalibration): void {
     this.sensitivity = sensitivity;
     this.watchHand = watchHand;
+    this.calibration = calibration;
   }
 
   getState(): DetectorState {
@@ -111,12 +121,21 @@ export class ShotDetectorService {
     this.peakGyroSinceReset = 0;
   }
 
+  getCurrentGravityUnitVector(): GravityVector | null {
+    if (!this.gravityInitialized) {
+      return null;
+    }
+    return normalizeVec(this.gx, this.gy, this.gz);
+  }
+
   start(): void {
     if (this.running) {
       return;
     }
     this.running = true;
     this.gravityInitialized = false;
+    this.baselineUnitG = null;
+    this.lastDrawMotionMs = 0;
     this.resetInternalState(DetectorState.IDLE);
 
     this.accelHandler = (data: sensor.AccelerometerResponse) => {
@@ -173,9 +192,6 @@ export class ShotDetectorService {
     this.resetInternalState(DetectorState.IDLE);
   }
 
-  /**
-   * Simulates a realistic archery shot (useful in DevEco Previewer / Emulator or dry testing).
-   */
   simulateShot(drawTimeMs: number = 3450, hrDraw: number = 74, hrRelease: number = 72): void {
     const now = Date.now();
     const shot: PendingShot = {
@@ -195,49 +211,11 @@ export class ShotDetectorService {
     }
   }
 
-  /**
-   * Allows manual re-arming if the archer cancels a hold or wants to reset immediately.
-   */
   rearm(): void {
     this.resetInternalState(DetectorState.IDLE);
     if (this.callbacks !== null) {
       this.callbacks.onStateChange(DetectorState.IDLE, 0);
     }
-  }
-
-  private getThresholds(): DetectorThresholds {
-    // String hand experiences a bigger snap on release than bow hand; scale slightly
-    const handBoost = this.watchHand === WatchHand.STRING_HAND ? 1.25 : 1.0;
-
-    if (this.sensitivity === SensitivityLevel.HIGH) {
-      return {
-        holdAccelMax: 1.45,
-        holdGyroMax: 0.75,
-        releaseAccelMin: 3.4 * handBoost,
-        releaseGyroMin: 2.2 * handBoost,
-        releaseCombinedAccel: 2.5 * handBoost,
-        releaseCombinedGyro: 1.35 * handBoost
-      };
-    }
-    if (this.sensitivity === SensitivityLevel.LOW) {
-      return {
-        holdAccelMax: 1.15,
-        holdGyroMax: 0.55,
-        releaseAccelMin: 6.5 * handBoost,
-        releaseGyroMin: 4.2 * handBoost,
-        releaseCombinedAccel: 4.6 * handBoost,
-        releaseCombinedGyro: 2.4 * handBoost
-      };
-    }
-    // MEDIUM (default — well suited for recurve, barebow, and compound target bows)
-    return {
-      holdAccelMax: 1.30,
-      holdGyroMax: 0.65,
-      releaseAccelMin: 4.6 * handBoost,
-      releaseGyroMin: 3.1 * handBoost,
-      releaseCombinedAccel: 3.3 * handBoost,
-      releaseCombinedGyro: 1.8 * handBoost
-    };
   }
 
   private handleGyroscope(x: number, y: number, z: number): void {
@@ -259,10 +237,10 @@ export class ShotDetectorService {
       this.gy = ay;
       this.gz = az;
       this.gravityInitialized = true;
+      this.baselineUnitG = normalizeVec(ax, ay, az);
       return;
     }
 
-    // Separate gravity via exponential low-pass filter
     this.gx = GRAVITY_ALPHA * this.gx + (1.0 - GRAVITY_ALPHA) * ax;
     this.gy = GRAVITY_ALPHA * this.gy + (1.0 - GRAVITY_ALPHA) * ay;
     this.gz = GRAVITY_ALPHA * this.gz + (1.0 - GRAVITY_ALPHA) * az;
@@ -280,26 +258,29 @@ export class ShotDetectorService {
       this.holdPeakAccel = linAccel;
     }
 
-    // Estimate arm elevation angle relative to horizontal:
-    // On Huawei Watch, X runs along the strap/forearm or across the face depending on wrist.
-    // When arm hangs straight down, gravity aligns strongly with one wrist axis (>8.3 m/s²)
-    // and watch face is near vertical; when raised horizontally to aim, gravity shifts into
-    // the perpendicular plane (|gy| or |gz| supports arm horizontally, pitch within ±45°).
-    const gNorm = Math.sqrt(this.gx * this.gx + this.gy * this.gy + this.gz * this.gz);
-    const safeG = gNorm > 0.1 ? gNorm : 9.81;
-    // Pitch of forearm axis relative to horizontal plane
-    const forearmSin = Math.max(-1.0, Math.min(1.0, this.gx / safeG));
+    const unitG = normalizeVec(this.gx, this.gy, this.gz);
+    const forearmSin = Math.max(-1.0, Math.min(1.0, unitG.x));
     const pitchDeg = Math.asin(forearmSin) * (180.0 / Math.PI);
     this.latestPitchDeg = pitchDeg;
 
-    // Raised shooting posture: forearm is roughly horizontal (-48°..+48°)
-    // Works for both left and right wrist orientations when drawing a target bow.
-    const isRaised = Math.abs(pitchDeg) < 48.0;
-    this.latestIsRaised = isRaised;
+    if (this.baselineUnitG === null) {
+      this.baselineUnitG = unitG;
+    }
+    const angleFromBaseline = angleDegBetween(unitG, this.baselineUnitG);
+    if (
+      angleFromBaseline >= MIN_DRAW_MOTION_ANGLE_DEG ||
+      linAccel >= MIN_DRAW_MOTION_ACCEL ||
+      this.latestGyroMag >= MIN_DRAW_MOTION_GYRO
+    ) {
+      this.lastDrawMotionMs = now;
+    }
 
-    this.stepStateMachine(now, linAccel, this.latestGyroMag, isRaised);
+    const inAnchor = this.isInAnchorZone(unitG, this.state === DetectorState.HOLDING);
+    this.latestIsRaised = inAnchor;
 
-    if (now - this.lastUiEmitMs >= 80) {
+    this.stepStateMachine(now, linAccel, this.latestGyroMag, inAnchor, unitG);
+
+    if (now - this.lastUiEmitMs >= UI_EMIT_INTERVAL_MS) {
       this.lastUiEmitMs = now;
       this.emitTelemetry();
       if (this.state === DetectorState.HOLDING && this.callbacks !== null) {
@@ -308,12 +289,55 @@ export class ShotDetectorService {
     }
   }
 
-  private stepStateMachine(now: number, linAccel: number, gyroMag: number, isRaised: boolean): void {
-    const t = this.getThresholds();
+  private isInAnchorZone(unitG: GravityVector, currentlyHolding: boolean): boolean {
+    if (this.calibration !== undefined && this.calibration.anchor !== undefined) {
+      const anchor = normalizeVec(
+        this.calibration.anchor.x,
+        this.calibration.anchor.y,
+        this.calibration.anchor.z
+      );
+      const angleToAnchor = angleDegBetween(unitG, anchor);
+      const maxDeg = currentlyHolding ? CALIBRATED_ANCHOR_EXIT_ANGLE_DEG : CALIBRATED_ANCHOR_MAX_ANGLE_DEG;
+      if (angleToAnchor > maxDeg) {
+        return false;
+      }
+      if (this.calibration.rest !== undefined) {
+        const rest = normalizeVec(
+          this.calibration.rest.x,
+          this.calibration.rest.y,
+          this.calibration.rest.z
+        );
+        const angleToRest = angleDegBetween(unitG, rest);
+        if (angleToAnchor >= angleToRest) {
+          return false;
+        }
+      }
+      return true;
+    }
 
-    if (this.state === DetectorState.COOLDOWN) {
+    if (Math.abs(unitG.x) > UNCALIBRATED_MAX_HANGING_GX_RATIO) {
+      return false;
+    }
+    if (Math.abs(unitG.z) > UNCALIBRATED_MAX_FLAT_GZ_RATIO) {
+      return false;
+    }
+    return true;
+  }
+
+  private stepStateMachine(
+    now: number,
+    linAccel: number,
+    gyroMag: number,
+    inAnchor: boolean,
+    unitG: GravityVector
+  ): void {
+    const t = getDetectorThresholds(this.sensitivity, this.watchHand);
+
+    if (this.state === DetectorState.COOLDOWN || this.state === DetectorState.RELEASED) {
       if (now >= this.cooldownEndMs) {
         this.resetInternalState(DetectorState.IDLE);
+        this.baselineUnitG = unitG;
+        this.lastDrawMotionMs = 0;
         if (this.callbacks !== null) {
           this.callbacks.onStateChange(DetectorState.IDLE, 0);
         }
@@ -321,13 +345,36 @@ export class ShotDetectorService {
       return;
     }
 
+    const hasRecentDrawMotion = this.lastDrawMotionMs > 0 && (now - this.lastDrawMotionMs) <= DRAW_MOTION_WINDOW_MS;
+    const isSteady = linAccel <= t.holdAccelMax && gyroMag <= t.holdGyroMax;
+
     if (this.state === DetectorState.IDLE) {
-      const isSteady = linAccel <= t.holdAccelMax && gyroMag <= t.holdGyroMax;
-      if (isRaised && isSteady) {
+      if (hasRecentDrawMotion && inAnchor) {
+        this.state = DetectorState.DRAWING;
+        this.steadyStartMs = isSteady ? now : 0;
+        if (this.callbacks !== null) {
+          this.callbacks.onStateChange(DetectorState.DRAWING, 0);
+        }
+      } else if (!inAnchor && isSteady) {
+        this.baselineUnitG = unitG;
+      }
+      return;
+    }
+
+    if (this.state === DetectorState.DRAWING) {
+      if (!inAnchor) {
+        if (!hasRecentDrawMotion) {
+          this.resetInternalState(DetectorState.IDLE);
+          if (this.callbacks !== null) {
+            this.callbacks.onStateChange(DetectorState.IDLE, 0);
+          }
+        }
+        return;
+      }
+      if (isSteady) {
         if (this.steadyStartMs === 0) {
           this.steadyStartMs = now;
         } else if (now - this.steadyStartMs >= MIN_HOLD_TO_LOCK_MS) {
-          // Locked onto full draw / aiming hold!
           this.state = DetectorState.HOLDING;
           this.drawStartMs = this.steadyStartMs;
           this.loweredStartMs = 0;
@@ -346,16 +393,16 @@ export class ShotDetectorService {
     if (this.state === DetectorState.HOLDING) {
       const elapsedMs = now - this.drawStartMs;
 
-      // Safety timeout (e.g. watch sitting flat on a table)
       if (elapsedMs > MAX_HOLD_TIMEOUT_MS) {
         this.resetInternalState(DetectorState.IDLE);
+        this.baselineUnitG = unitG;
+        this.lastDrawMotionMs = 0;
         if (this.callbacks !== null) {
           this.callbacks.onStateChange(DetectorState.IDLE, 0);
         }
         return;
       }
 
-      // Check for crisp release impulse (recoil shock +/or angular snap)
       const strongAccelSpike = linAccel >= t.releaseAccelMin;
       const strongGyroSpike = gyroMag >= t.releaseGyroMin;
       const combinedImpulse = linAccel >= t.releaseCombinedAccel && gyroMag >= t.releaseCombinedGyro;
@@ -381,12 +428,13 @@ export class ShotDetectorService {
         return;
       }
 
-      // Smooth let-down (archer aborted shot without firing)
-      if (!isRaised) {
+      if (!inAnchor) {
         if (this.loweredStartMs === 0) {
           this.loweredStartMs = now;
         } else if (now - this.loweredStartMs >= ABORT_LOWER_DURATION_MS) {
           this.resetInternalState(DetectorState.IDLE);
+          this.baselineUnitG = unitG;
+          this.lastDrawMotionMs = 0;
           if (this.callbacks !== null) {
             this.callbacks.onStateChange(DetectorState.IDLE, 0);
           }

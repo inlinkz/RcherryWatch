@@ -164,6 +164,74 @@ struct SettingsView: View {
                     )
                 )
 
+                // Calibration card (per active Watch Wrist)
+                let activeCal = s.calibration(for: s.watchHand)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("CALIBRATION (\(s.watchHand == .BOW_HAND ? "BOW" : "STRING"))")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(Color(hex: "#FACC15"))
+                        Spacer()
+                        Text(activeCal?.anchor != nil ? "CUSTOM" : "DEFAULT")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(Color(hex: activeCal?.anchor != nil ? "#22C55E" : "#9CA3AF"))
+                    }
+
+                    if let status = appState.calibrationStatus {
+                        Text(status)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(Color(hex: "#38BDF8"))
+                    } else {
+                        Text("Rest: \(activeCal?.rest != nil ? "OK" : "--") · Anchor: \(activeCal?.anchor != nil ? "OK" : "--")")
+                            .font(.system(size: 10))
+                            .foregroundColor(Color(hex: "#D1D5DB"))
+                    }
+
+                    HStack(spacing: 5) {
+                        Button {
+                            appState.calibrateRest()
+                        } label: {
+                            Text("Set Rest")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 24)
+                                .background(Capsule().fill(Color(hex: "#2563EB")))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            appState.calibrateAnchorWithCountdown()
+                        } label: {
+                            Text("Anchor (3s)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.black)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 24)
+                                .background(Capsule().fill(Color(hex: "#FACC15")))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if activeCal != nil {
+                        Button {
+                            appState.clearCalibration()
+                        } label: {
+                            Text("Reset Calibration")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundColor(Color(hex: "#FCA5A5"))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 20)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color(hex: "#18181B"))
+                )
+
                 // Live IMU & HR telemetry card
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {

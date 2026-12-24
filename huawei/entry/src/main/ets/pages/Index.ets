@@ -9,6 +9,7 @@ import {
   formatDrawTime,
   formatDrawTimeShort,
   getScoreOption,
+  HandCalibration,
   HeartRateSample,
   HeartRateStatus,
   PendingShot,
@@ -56,6 +57,7 @@ struct Index {
     sensorActive: false,
     sampleCount: 0
   };
+  @State calibrationStatus: string = '';
 
   private detector: ShotDetectorService = new ShotDetectorService();
   private heartRate: HeartRateService = new HeartRateService();
@@ -63,6 +65,7 @@ struct Index {
   private swiperController: SwiperController = new SwiperController();
   private hrAtCurrentDraw: number = 0;
   private abilityContext: common.UIAbilityContext | undefined = undefined;
+  private calibrationTimerId: number = -1;
 
   async aboutToAppear(): Promise<void> {
     const hostContext = this.getUIContext().getHostContext();
@@ -87,7 +90,11 @@ struct Index {
       }
     });
 
-    this.detector.configure(this.settings.sensitivity, this.settings.watchHand);
+    this.detector.configure(
+      this.settings.sensitivity,
+      this.settings.watchHand,
+      this.settings.watchHand === 'BOW_HAND' ? this.settings.bowCalibration : this.settings.stringCalibration
+    );
     this.detector.setCallbacks({
       onStateChange: (state: DetectorState, elapsedMs: number) => {
         const previous = this.detectorState;
@@ -303,7 +310,11 @@ struct Index {
   private async updateSettings(next: AppSettings): Promise<void> {
     const hrChanged = next.trackHeartRate !== this.settings.trackHeartRate;
     this.settings = next;
-    this.detector.configure(next.sensitivity, next.watchHand);
+    this.detector.configure(
+      next.sensitivity,
+      next.watchHand,
+      next.watchHand === 'BOW_HAND' ? next.bowCalibration : next.stringCalibration
+    );
 
     if (hrChanged) {
       if (next.trackHeartRate && this.trackingActive && this.abilityContext !== undefined) {
@@ -350,6 +361,9 @@ struct Index {
     if (this.detectorState === DetectorState.HOLDING) {
       return '#FACC15';
     }
+    if (this.detectorState === DetectorState.DRAWING) {
+      return '#FB923C';
+    }
     if (this.detectorState === DetectorState.RELEASED || this.detectorState === DetectorState.COOLDOWN) {
       return '#22C55E';
     }
@@ -362,6 +376,9 @@ struct Index {
     }
     if (this.detectorState === DetectorState.HOLDING) {
       return 'AT DRAW';
+    }
+    if (this.detectorState === DetectorState.DRAWING) {
+      return 'DRAWING';
     }
     if (this.detectorState === DetectorState.RELEASED || this.detectorState === DetectorState.COOLDOWN) {
       return 'RELEASED';
@@ -376,7 +393,116 @@ struct Index {
     if (this.detectorState === DetectorState.HOLDING) {
       return Math.min(100, Math.round((this.liveDrawMs / 6000.0) * 100));
     }
+    if (this.detectorState === DetectorState.DRAWING) {
+      return 50;
+    }
     return 100;
+  }
+
+  private cancelCalibrationTimer(): void {
+    if (this.calibrationTimerId !== -1) {
+      clearTimeout(this.calibrationTimerId);
+      this.calibrationTimerId = -1;
+    }
+  }
+
+  private calibrateRest(): void {
+    this.cancelCalibrationTimer();
+    this.calibrationStatus = 'Hold rest...';
+    this.calibrationTimerId = setTimeout(() => {
+      const vec = this.detector.getCurrentGravityUnitVector();
+      if (vec === null) {
+        this.calibrationStatus = 'Sensor unavailable';
+        return;
+      }
+      const isBow = this.settings.watchHand === 'BOW_HAND';
+      const existing = isBow ? this.settings.bowCalibration : this.settings.stringCalibration;
+      const updatedCal: HandCalibration = {
+        rest: vec,
+        anchor: existing?.anchor
+      };
+      const next: AppSettings = {
+        arrowsPerEnd: this.settings.arrowsPerEnd,
+        distanceMeters: this.settings.distanceMeters,
+        archerName: this.settings.archerName,
+        watchHand: this.settings.watchHand,
+        sensitivity: this.settings.sensitivity,
+        autoPromptScore: this.settings.autoPromptScore,
+        hapticsEnabled: this.settings.hapticsEnabled,
+        trackHeartRate: this.settings.trackHeartRate,
+        keepScreenOn: this.settings.keepScreenOn,
+        bowCalibration: isBow ? updatedCal : this.settings.bowCalibration,
+        stringCalibration: isBow ? this.settings.stringCalibration : updatedCal
+      };
+      this.updateSettings(next);
+      HapticService.onDrawLocked(this.settings.hapticsEnabled);
+      this.calibrationStatus = 'Rest saved';
+    }, 700);
+  }
+
+  private calibrateAnchorWithCountdown(): void {
+    this.cancelCalibrationTimer();
+    let remaining = 3;
+    const tick = (): void => {
+      if (remaining > 0) {
+        this.calibrationStatus = `Raise bow... ${remaining}`;
+        remaining -= 1;
+        this.calibrationTimerId = setTimeout(tick, 1000);
+        return;
+      }
+      this.calibrationStatus = 'Hold anchor...';
+      HapticService.onDrawLocked(this.settings.hapticsEnabled);
+      this.calibrationTimerId = setTimeout(() => {
+        const vec = this.detector.getCurrentGravityUnitVector();
+        if (vec === null) {
+          this.calibrationStatus = 'Sensor unavailable';
+          return;
+        }
+        const isBow = this.settings.watchHand === 'BOW_HAND';
+        const existing = isBow ? this.settings.bowCalibration : this.settings.stringCalibration;
+        const updatedCal: HandCalibration = {
+          rest: existing?.rest,
+          anchor: vec
+        };
+        const next: AppSettings = {
+          arrowsPerEnd: this.settings.arrowsPerEnd,
+          distanceMeters: this.settings.distanceMeters,
+          archerName: this.settings.archerName,
+          watchHand: this.settings.watchHand,
+          sensitivity: this.settings.sensitivity,
+          autoPromptScore: this.settings.autoPromptScore,
+          hapticsEnabled: this.settings.hapticsEnabled,
+          trackHeartRate: this.settings.trackHeartRate,
+          keepScreenOn: this.settings.keepScreenOn,
+          bowCalibration: isBow ? updatedCal : this.settings.bowCalibration,
+          stringCalibration: isBow ? this.settings.stringCalibration : updatedCal
+        };
+        this.updateSettings(next);
+        HapticService.onShotReleased(this.settings.hapticsEnabled);
+        this.calibrationStatus = 'Anchor saved';
+      }, 500);
+    };
+    tick();
+  }
+
+  private clearCalibration(): void {
+    this.cancelCalibrationTimer();
+    const isBow = this.settings.watchHand === 'BOW_HAND';
+    const next: AppSettings = {
+      arrowsPerEnd: this.settings.arrowsPerEnd,
+      distanceMeters: this.settings.distanceMeters,
+      archerName: this.settings.archerName,
+      watchHand: this.settings.watchHand,
+      sensitivity: this.settings.sensitivity,
+      autoPromptScore: this.settings.autoPromptScore,
+      hapticsEnabled: this.settings.hapticsEnabled,
+      trackHeartRate: this.settings.trackHeartRate,
+      keepScreenOn: this.settings.keepScreenOn,
+      bowCalibration: isBow ? undefined : this.settings.bowCalibration,
+      stringCalibration: isBow ? this.settings.stringCalibration : undefined
+    };
+    this.updateSettings(next);
+    this.calibrationStatus = 'Reset to default';
   }
 
   @Builder
@@ -528,6 +654,7 @@ struct Index {
           settings: this.settings,
           telemetry: this.telemetry,
           hrStatus: this.hrStatus,
+          calibrationStatus: this.calibrationStatus,
           onUpdateSettings: (next: AppSettings) => {
             this.updateSettings(next);
           },
@@ -543,6 +670,15 @@ struct Index {
           },
           onExportNow: () => {
             this.exportTargetSession = this.currentSession;
+          },
+          onCalibrateRest: () => {
+            this.calibrateRest();
+          },
+          onCalibrateAnchor: () => {
+            this.calibrateAnchorWithCountdown();
+          },
+          onClearCalibration: () => {
+            this.clearCalibration();
           }
         })
       }

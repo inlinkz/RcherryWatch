@@ -62,7 +62,9 @@ export class StorageService {
         autoPromptScore: typeof parsed.autoPromptScore === 'boolean' ? parsed.autoPromptScore : true,
         hapticsEnabled: typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
         trackHeartRate: typeof parsed.trackHeartRate === 'boolean' ? parsed.trackHeartRate : true,
-        keepScreenOn: typeof parsed.keepScreenOn === 'boolean' ? parsed.keepScreenOn : true
+        keepScreenOn: typeof parsed.keepScreenOn === 'boolean' ? parsed.keepScreenOn : true,
+        bowCalibration: parsed.bowCalibration,
+        stringCalibration: parsed.stringCalibration
       };
     } catch (error) {
       const err = error as BusinessError;

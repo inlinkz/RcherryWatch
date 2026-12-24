@@ -1,8 +1,20 @@
 export enum DetectorState {
   IDLE = 'IDLE',
+  DRAWING = 'DRAWING',
   HOLDING = 'HOLDING',
   RELEASED = 'RELEASED',
   COOLDOWN = 'COOLDOWN'
+}
+
+export interface GravityVector {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface HandCalibration {
+  rest?: GravityVector;
+  anchor?: GravityVector;
 }
 
 export enum SensitivityLevel {
@@ -74,6 +86,8 @@ export interface AppSettings {
   hapticsEnabled: boolean;
   trackHeartRate: boolean;
   keepScreenOn: boolean;
+  bowCalibration?: HandCalibration;
+  stringCalibration?: HandCalibration;
 }
 
 export interface SessionStats {
