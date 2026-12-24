@@ -1,6 +1,20 @@
 {
   "app": {
-    "signingConfigs": [],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "storeFile": "C:/dev/RCherry/RcherryWatch/docs/CSRHuawei/keystore.p12",
+          "storePassword": "0000001A96E5CB2EBADD369090145782A785129C674AEF25F6EE87EC23B92B6A5E633987B64707F4A9D6",
+          "keyAlias": "keystore",
+          "keyPassword": "0000001AD98C8C39AEC767CF9224CF9EC4ADDE6A28143701937ABAC7A51A57ED7268D76349E2B2CA9EED",
+          "signAlg": "SHA256withECDSA",
+          "profile": "C:/dev/RCherry/RcherryWatch/docs/CSRHuawei/ProfileRelease.p7b",
+          "certpath": "C:/dev/RCherry/RcherryWatch/docs/CSRHuawei/Cert.cer"
+        }
+      }
+    ],
     "products": [
       {
         "name": "default",
